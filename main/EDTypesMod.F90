@@ -532,6 +532,12 @@ module EDTypesMod
      real(r8), allocatable :: demotion_rate(:)           ! rate of individuals demoted from canopy to understory per FATES timestep
      real(r8), allocatable :: promotion_rate(:)          ! rate of individuals promoted from understory to canopy per FATES timestep
      real(r8), allocatable :: imort_rate(:,:)            ! rate of individuals killed due to impact mortality per year.  on size x pft array
+
+     ! Mortality that is tracked at the site level (termination, impact and fire), on a
+     ! size class x land use class array (1:nlevsclass,1:n_landuse_cats). Land use is
+     ! that of the patch the plants died on.
+     real(r8), allocatable :: sitelvl_mort_rate_lusc(:,:)  ! rate of individuals killed [indiv/ha/year]
+     real(r8), allocatable :: sitelvl_mort_cflux_lusc(:,:) ! carbon flux from live to dead pools [kgC/m2/s]
      
 
      real(r8), allocatable :: fmort_rate_canopy(:,:)     ! rate of canopy individuals killed due to fire mortality per year.  

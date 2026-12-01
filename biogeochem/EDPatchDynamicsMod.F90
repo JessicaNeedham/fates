@@ -906,6 +906,17 @@ contains
                                              (nc%n * ED_val_understorey_death / hlm_freq_day ) * &
                                              total_c * days_per_sec * years_per_day * ha_per_m2
 
+                                        ! impact mortality by size class x land use of the donor patch
+                                        if (currentPatch%land_use_label .gt. nocomp_bareground_land) then
+                                           currentSite%sitelvl_mort_rate_lusc(currentCohort%size_class, currentPatch%land_use_label) = &
+                                                currentSite%sitelvl_mort_rate_lusc(currentCohort%size_class, currentPatch%land_use_label) + &
+                                                nc%n * ED_val_understorey_death / hlm_freq_day
+                                           currentSite%sitelvl_mort_cflux_lusc(currentCohort%size_class, currentPatch%land_use_label) = &
+                                                currentSite%sitelvl_mort_cflux_lusc(currentCohort%size_class, currentPatch%land_use_label) + &
+                                                (nc%n * ED_val_understorey_death / hlm_freq_day ) * &
+                                                total_c * days_per_sec * years_per_day * ha_per_m2
+                                        end if
+
                                         currentSite%imort_abg_flux(currentCohort%size_class, currentCohort%pft) = &
                                              currentSite%imort_abg_flux(currentCohort%size_class, currentCohort%pft) + &
                                              (nc%n * ED_val_understorey_death / hlm_freq_day ) * &
@@ -1040,6 +1051,18 @@ contains
                                           total_c * g_per_kg * days_per_sec * ha_per_m2
 
 
+                                  end if
+
+                                  ! fire mortality (canopy and understory) by size class x land use
+                                  ! of the donor patch. Carbon flux in kgC/m2/s (no g_per_kg)
+                                  if (currentPatch%land_use_label .gt. nocomp_bareground_land) then
+                                     currentSite%sitelvl_mort_rate_lusc(currentCohort%size_class, currentPatch%land_use_label) = &
+                                          currentSite%sitelvl_mort_rate_lusc(currentCohort%size_class, currentPatch%land_use_label) + &
+                                          nc%n * currentCohort%fire_mort / hlm_freq_day
+                                     currentSite%sitelvl_mort_cflux_lusc(currentCohort%size_class, currentPatch%land_use_label) = &
+                                          currentSite%sitelvl_mort_cflux_lusc(currentCohort%size_class, currentPatch%land_use_label) + &
+                                          (nc%n * currentCohort%fire_mort) * &
+                                          total_c * days_per_sec * ha_per_m2
                                   end if
 
                                   currentSite%fmort_abg_flux(currentCohort%size_class, currentCohort%pft) = &
@@ -1250,6 +1273,19 @@ contains
                                              logging_coll_under_frac/ hlm_freq_day ) * &
                                              ( ( sapw_c + struct_c + store_c) * prt_params%allom_agb_frac(currentCohort%pft) + &
                                              leaf_c ) * days_per_sec * years_per_day * ha_per_m2
+
+                                        ! impact mortality by size class x land use of the donor patch
+                                        if (currentPatch%land_use_label .gt. nocomp_bareground_land) then
+                                           currentSite%sitelvl_mort_rate_lusc(currentCohort%size_class, currentPatch%land_use_label) = &
+                                                currentSite%sitelvl_mort_rate_lusc(currentCohort%size_class, currentPatch%land_use_label) + &
+                                                nc%n * currentPatch%fract_ldist_not_harvested * &
+                                                logging_coll_under_frac / hlm_freq_day
+                                           currentSite%sitelvl_mort_cflux_lusc(currentCohort%size_class, currentPatch%land_use_label) = &
+                                                currentSite%sitelvl_mort_cflux_lusc(currentCohort%size_class, currentPatch%land_use_label) + &
+                                                (nc%n * currentPatch%fract_ldist_not_harvested * &
+                                                logging_coll_under_frac/ hlm_freq_day ) * &
+                                                total_c * days_per_sec * years_per_day * ha_per_m2
+                                        end if
 
                                         ! Step 2:  Apply survivor ship function based on the understory death fraction
 
