@@ -3661,7 +3661,7 @@ contains
     end do outer_patch_loop
     
     !check area is not exceeded
-    call check_patch_area( currentSite, 3 )
+    call check_patch_area( csite, 3 )
 
     call set_patchno( csite, .false., 0)
 
