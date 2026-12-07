@@ -257,6 +257,8 @@ module FatesRestartInterfaceMod
   integer :: ir_rx_fmortrate_cano_siscpf
   integer :: ir_rx_fmortrate_usto_siscpf
   integer :: ir_imortrate_siscpf
+  integer :: ir_sitelvl_mortrate_silusc
+  integer :: ir_sitelvl_mortcflux_silusc
   integer :: ir_fmortrate_crown_siscpf
   integer :: ir_fmortrate_cambi_siscpf
   integer :: ir_nonrx_fmortrate_crown_siscpf
@@ -1474,6 +1476,16 @@ contains
          units='indiv/ha/year', flushval = flushzero, &
          hlms='CLM:ALM', initialize=initialize_variables, ivar=ivar, index = ir_imortrate_siscpf)
 
+    call this%set_restart_var(vname='fates_sitelvl_mortrate_lusc', vtype=cohort_r8, &
+         long_name='fates diagnostics on termination, impact and fire mortality by size x land use', &
+         units='indiv/ha/year', flushval = flushzero, &
+         hlms='CLM:ALM', initialize=initialize_variables, ivar=ivar, index = ir_sitelvl_mortrate_silusc)
+
+    call this%set_restart_var(vname='fates_sitelvl_mortcflux_lusc', vtype=cohort_r8, &
+         long_name='fates diagnostics on termination, impact and fire mortality carbon flux by size x land use', &
+         units='kgC/m2/s', flushval = flushzero, &
+         hlms='CLM:ALM', initialize=initialize_variables, ivar=ivar, index = ir_sitelvl_mortcflux_silusc)
+
     call this%set_restart_var(vname='fates_fmortrate_crown', vtype=cohort_r8, &
          long_name='fates diagnostics on total crown fire mortality', &
          units='indiv/ha/year', flushval = flushzero, &
@@ -2504,6 +2516,17 @@ contains
               do i_landuse = 1, n_landuse_cats
                 i_pflu = i_landuse + (i_pft - 1) * n_landuse_cats
                 rio_area_pft_sift(io_idx_co_1st+i_pflu-1)      = sites(s)%area_pft(i_pft, i_landuse)
+             end do
+          end do
+
+          ! site-level (termination, impact, fire) mortality by size class x land use
+          do i_landuse = 1, n_landuse_cats
+             do i_scls = 1, nlevsclass
+                i_pflu = i_scls + (i_landuse - 1) * nlevsclass
+                this%rvars(ir_sitelvl_mortrate_silusc)%r81d(io_idx_co_1st+i_pflu-1) = &
+                     sites(s)%sitelvl_mort_rate_lusc(i_scls, i_landuse)
+                this%rvars(ir_sitelvl_mortcflux_silusc)%r81d(io_idx_co_1st+i_pflu-1) = &
+                     sites(s)%sitelvl_mort_cflux_lusc(i_scls, i_landuse)
              end do
           end do
 
@@ -3562,6 +3585,17 @@ contains
                 sites(s)%area_pft(i_pft, i_landuse)     = rio_area_pft_sift(io_idx_co_1st+i_pflu-1)
              end do
           enddo
+
+          ! site-level (termination, impact, fire) mortality by size class x land use
+          do i_landuse = 1, n_landuse_cats
+             do i_scls = 1, nlevsclass
+                i_pflu = i_scls + (i_landuse - 1) * nlevsclass
+                sites(s)%sitelvl_mort_rate_lusc(i_scls, i_landuse) = &
+                     this%rvars(ir_sitelvl_mortrate_silusc)%r81d(io_idx_co_1st+i_pflu-1)
+                sites(s)%sitelvl_mort_cflux_lusc(i_scls, i_landuse) = &
+                     this%rvars(ir_sitelvl_mortcflux_silusc)%r81d(io_idx_co_1st+i_pflu-1)
+             end do
+          end do
 
           sites(s)%min_allowed_landuse_fraction  = rio_min_allowed_landuse_fraction_si(io_idx_si)
           do i_landuse = 1, n_landuse_cats

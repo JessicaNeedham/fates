@@ -149,6 +149,8 @@ contains
     allocate(site_in%demotion_rate(1:nlevsclass))
     allocate(site_in%promotion_rate(1:nlevsclass))
     allocate(site_in%imort_rate(1:nlevsclass,1:numpft))
+    allocate(site_in%sitelvl_mort_rate_lusc(1:nlevsclass,1:n_landuse_cats))
+    allocate(site_in%sitelvl_mort_cflux_lusc(1:nlevsclass,1:n_landuse_cats))
     allocate(site_in%fmort_rate_canopy(1:nlevsclass,1:numpft))
     allocate(site_in%fmort_rate_ustory(1:nlevsclass,1:numpft))
     allocate(site_in%fmort_rate_cambial(1:nlevsclass,1:numpft))
@@ -358,6 +360,8 @@ contains
     site_in%term_carbonflux_ustory(:,:) = 0._r8
     site_in%recruitment_rate(:) = 0._r8
     site_in%imort_rate(:,:) = 0._r8
+    site_in%sitelvl_mort_rate_lusc(:,:) = 0._r8
+    site_in%sitelvl_mort_cflux_lusc(:,:) = 0._r8
     site_in%imort_carbonflux(:) = 0._r8
     site_in%fmort_rate_canopy(:,:) = 0._r8
     site_in%fmort_rate_ustory(:,:) = 0._r8

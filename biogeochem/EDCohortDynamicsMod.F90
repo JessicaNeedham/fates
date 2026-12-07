@@ -336,6 +336,14 @@ contains
        struct_c = currentCohort%prt%GetState(struct_organ, carbon12_element)
        repro_c  = currentCohort%prt%GetState(repro_organ, carbon12_element)
 
+       ! if this is level 4, we are killing all cohorts, probably because we are
+       ! dealing with a remnant patch and the amount of biomass
+       ! is insignficant
+       if(level==4) then
+          terminate = itrue
+          termination_type = i_term_mort_type_numdens
+       end if
+       
        ! Check if number density is so low is breaks math (level 1)
        if (currentcohort%n <  min_n_safemath .and. level == 1) then
           terminate = itrue
@@ -432,6 +440,8 @@ contains
    ! updates the carbon flux and nuber of individuals appropriately
    !
    ! !USES:
+   use FatesConstantsMod, only : days_per_year, days_per_sec, ha_per_m2
+   use FatesConstantsMod, only : nocomp_bareground_land
    !
    ! !ARGUMENTS
    type (ed_site_type)  , intent(inout), target :: currentSite
@@ -488,6 +498,17 @@ contains
 
       currentSite%term_carbonflux_ustory(termination_type,currentCohort%pft) = currentSite%term_carbonflux_ustory(termination_type,currentCohort%pft) + &
             currentCohort%n * (struct_c+sapw_c+leaf_c+fnrt_c+store_c+repro_c)
+   end if
+
+   ! Termination mortality by size class x land use (all termination types and canopy layers)
+   ! stems: [indiv/day] -> [indiv/ha/year]; carbon: [kgC/ha/day] -> [kgC/m2/s]
+   if (currentPatch%land_use_label .gt. nocomp_bareground_land) then
+      currentSite%sitelvl_mort_rate_lusc(currentCohort%size_class, currentPatch%land_use_label) = &
+           currentSite%sitelvl_mort_rate_lusc(currentCohort%size_class, currentPatch%land_use_label) + &
+           currentCohort%n * days_per_year
+      currentSite%sitelvl_mort_cflux_lusc(currentCohort%size_class, currentPatch%land_use_label) = &
+           currentSite%sitelvl_mort_cflux_lusc(currentCohort%size_class, currentPatch%land_use_label) + &
+           currentCohort%n * (struct_c+sapw_c+leaf_c+fnrt_c+store_c+repro_c) * days_per_sec * ha_per_m2
    end if
 
    currentSite%term_abg_flux(currentCohort%size_class, currentCohort%pft) = &

@@ -83,6 +83,7 @@ module FatesHistoryInterfaceMod
   use FatesIOVariableKindMod, only : site_elcwd_r8, site_elage_r8, site_clscpf_r8
   use FatesIOVariableKindMod, only : site_cdpf_r8, site_cdsc_r8, site_cdam_r8
   use FatesIOVariableKindMod, only : site_landuse_r8, site_lulu_r8, site_lupft_r8
+  use FatesIOVariableKindMod, only : site_lusc_r8
   use FatesConstantsMod   , only : n_landuse_cats
   use FatesAllometryMod             , only : CrownDepth
   use FatesAllometryMod             , only : bstore_allom, bsap_allom
@@ -380,6 +381,15 @@ module FatesHistoryInterfaceMod
   ! land use by PFT variables
   integer :: ih_biomass_si_lupft
   integer :: ih_nocomp_patcharea_si_lupft
+
+  ! land use by size class variables
+  integer :: ih_npp_dead_si_lusc      ! structural carbon allocation
+  integer :: ih_npp_sapw_si_lusc      ! sapwood carbon allocation
+  integer :: ih_structc_si_lusc       ! structural carbon
+  integer :: ih_sapwc_si_lusc         ! sapwood carbon
+  integer :: ih_nplant_si_lusc        ! number of plants
+  integer :: ih_mortality_si_lusc     ! cohort-level mortality (stem number)
+  integer :: ih_mortality_cflux_si_lusc ! cohort-level mortality carbon flux
   
   integer :: ih_fire_disturbance_rate_si
   integer :: ih_logging_disturbance_rate_si
@@ -856,6 +866,7 @@ module FatesHistoryInterfaceMod
      integer, private :: levcacls_index_, levcapf_index_
      integer, private :: levclscpf_index_
      integer, private :: levlanduse_index_, levlulu_index_, levlupft_index_
+     integer, private :: levlusc_index_
 
    contains
 
@@ -909,6 +920,7 @@ module FatesHistoryInterfaceMod
      procedure :: levlanduse_index
      procedure :: levlulu_index
      procedure :: levlupft_index
+     procedure :: levlusc_index
 
      ! private work functions
      procedure, private :: define_history_vars
@@ -941,6 +953,7 @@ module FatesHistoryInterfaceMod
      procedure, private :: set_levlanduse_index
      procedure, private :: set_levlulu_index
      procedure, private :: set_levlupft_index
+     procedure, private :: set_levlusc_index
      procedure, private :: set_levelem_index
      procedure, private :: set_levelpft_index
      procedure, private :: set_levelcwd_index
@@ -979,6 +992,7 @@ contains
     use FatesIODimensionsMod, only : levelcwd, levelage, levclscpf
     use FatesIODimensionsMod, only : levcdpf, levcdsc, levcdam
     use FatesIODimensionsMod, only : levlanduse, levlulu, levlupft
+    use FatesIODimensionsMod, only : levlusc
 
     implicit none
 
@@ -1133,6 +1147,11 @@ contains
     call this%dim_bounds(dim_count)%Init(levlupft, num_threads, &
          fates_bounds%lupft_begin, fates_bounds%lupft_end)
 
+    dim_count = dim_count + 1
+    call this%set_levlusc_index(dim_count)
+    call this%dim_bounds(dim_count)%Init(levlusc, num_threads, &
+         fates_bounds%lusc_begin, fates_bounds%lusc_end)
+
   end subroutine Init
 
   ! ======================================================================
@@ -1265,6 +1284,10 @@ contains
     call this%dim_bounds(index)%SetThreadBounds(thread_index, &
          thread_bounds%lupft_begin, thread_bounds%lupft_end)
 
+    index = this%levlusc_index()
+    call this%dim_bounds(index)%SetThreadBounds(thread_index, &
+         thread_bounds%lusc_begin, thread_bounds%lusc_end)
+
 
   end subroutine SetThreadBoundsEach
 
@@ -1364,6 +1387,9 @@ contains
 
     call this%set_dim_indices(site_lupft_r8, 1, this%column_index())
     call this%set_dim_indices(site_lupft_r8, 2, this%levlupft_index())
+
+    call this%set_dim_indices(site_lusc_r8, 1, this%column_index())
+    call this%set_dim_indices(site_lusc_r8, 2, this%levlusc_index())
 
   end subroutine assemble_history_output_types
 
@@ -1821,6 +1847,21 @@ contains
     levlupft_index = this%levlupft_index_
   end function levlupft_index
 
+  ! ======================================================================================
+
+  subroutine set_levlusc_index(this, index)
+    implicit none
+    class(fates_history_interface_type), intent(inout) :: this
+    integer, intent(in) :: index
+    this%levlusc_index_ = index
+  end subroutine set_levlusc_index
+
+  integer function levlusc_index(this)
+    implicit none
+    class(fates_history_interface_type), intent(in) :: this
+    levlusc_index = this%levlusc_index_
+  end function levlusc_index
+
   ! =====================================================================================
 
   subroutine zero_site_hvars(this, currentSite, upfreq_in)
@@ -2126,6 +2167,10 @@ contains
     index = index + 1
     call this%dim_kinds(index)%Init(site_lupft_r8, 2)
 
+    ! site x land use x size class
+    index = index + 1
+    call this%dim_kinds(index)%Init(site_lusc_r8, 2)
+
     ! FIXME(bja, 2016-10) assert(index == fates_history_num_dim_kinds)
   end subroutine init_dim_kinds_maps
 
@@ -2396,6 +2441,13 @@ contains
        end do
     end if
 
+    ! zero the site-level (termination, impact, fire) mortality by size x land use.
+    ! Done regardless of history level so these never accumulate across days.
+    do s = 1,nsites
+       sites(s)%sitelvl_mort_rate_lusc(:,:) = 0._r8
+       sites(s)%sitelvl_mort_cflux_lusc(:,:) = 0._r8
+    end do
+
     
     
     return
@@ -2659,10 +2711,10 @@ contains
               sum(sites(s)%disturbance_rates(dtype_ifall,1:n_landuse_cats,1:n_landuse_cats)) * &
               days_per_year
 
-         hio_harvest_woodprod_carbonflux_si(io_si) = AREA_INV * &
+         hio_harvest_woodprod_carbonflux_si(io_si) = AREA_INV * days_per_year * &
               sum(sites(s)%mass_balance(element_pos(carbon12_element))%wood_product_harvest(1:numpft))
 
-         hio_luchange_woodprod_carbonflux_si(io_si) = AREA_INV * &
+         hio_luchange_woodprod_carbonflux_si(io_si) = AREA_INV * days_per_year * &
               sum(sites(s)%mass_balance(element_pos(carbon12_element))%wood_product_landusechange(1:numpft))
           
 
@@ -3179,6 +3231,8 @@ contains
     integer  :: ilyr      ! Soil index for nlevsoil
     integer  :: icdpf, icdsc, icdam ! iterators for the crown damage level
     integer  :: lupft_index   ! land use x PFT index
+    integer  :: lusc_index    ! land use x size class index (size class varies fastest)
+    real(r8) :: total_c       ! total carbon mass of the cohort [kgC/plant]
     real(r8) :: gpp_cached    ! gpp from previous timestep, for c13 discrimination
     real(r8) :: crown_depth   ! Depth of the crown [m]
     real(r8) :: gpp_cached_scpf(numpft*nlevsclass)  ! variable used to cache gpp value in previous time step; for C13 discrimination
@@ -3641,6 +3695,20 @@ contains
                               hio_biomass_si_lupft(io_si, lupft_index) &
                               + total_m * ccohort%n * AREA_INV
 
+                         ! keep the carbon mass, since total_m is overwritten by other elements
+                         total_c = total_m
+
+                         ! structural and sapwood carbon by land use type and size class
+                         if (cpatch%land_use_label .gt. nocomp_bareground_land) then
+                            lusc_index = ccohort%size_class + nlevsclass * (cpatch%land_use_label - 1)
+                            this%hvars(ih_structc_si_lusc)%r82d(io_si, lusc_index) = &
+                                 this%hvars(ih_structc_si_lusc)%r82d(io_si, lusc_index) &
+                                 + struct_m * ccohort%n * AREA_INV
+                            this%hvars(ih_sapwc_si_lusc)%r82d(io_si, lusc_index) = &
+                                 this%hvars(ih_sapwc_si_lusc)%r82d(io_si, lusc_index) &
+                                 + sapw_m * ccohort%n * AREA_INV
+                         end if
+
                          if (ccohort%canopy_layer .eq. 1) then
                             storec_canopy_scpf(i_scpf) = &
                                  storec_canopy_scpf(i_scpf) + ccohort%n * store_m
@@ -3783,6 +3851,35 @@ contains
                         hio_npp_stor_si_scpf(io_si,scpf) = hio_npp_stor_si_scpf(io_si,scpf) + &
                              store_m_net_alloc*n_perm2 / (days_per_year*sec_per_day)
 
+                        ! structural and sapwood allocation by land use type and size class
+                        if (cpatch%land_use_label .gt. nocomp_bareground_land) then
+                           lusc_index = scls + nlevsclass * (cpatch%land_use_label - 1)
+                           this%hvars(ih_npp_dead_si_lusc)%r82d(io_si,lusc_index) = &
+                                this%hvars(ih_npp_dead_si_lusc)%r82d(io_si,lusc_index) + &
+                                struct_m_net_alloc*n_perm2 / (days_per_year*sec_per_day)
+                           this%hvars(ih_npp_sapw_si_lusc)%r82d(io_si,lusc_index) = &
+                                this%hvars(ih_npp_sapw_si_lusc)%r82d(io_si,lusc_index) + &
+                                sapw_m_net_alloc*n_perm2 / (days_per_year*sec_per_day)
+
+                           ! number of plants by land use type and size class
+                           this%hvars(ih_nplant_si_lusc)%r82d(io_si,lusc_index) = &
+                                this%hvars(ih_nplant_si_lusc)%r82d(io_si,lusc_index) + &
+                                ccohort%n / m2_per_ha
+
+                           ! cohort-level mortality (stem number) by land use type and size class.
+                           ! Termination, impact and fire mortality are added from the site-level
+                           ! arrays (sitelvl_mort_*_lusc) after the patch loop.
+                           this%hvars(ih_mortality_si_lusc)%r82d(io_si,lusc_index) = &
+                                this%hvars(ih_mortality_si_lusc)%r82d(io_si,lusc_index) + &
+                                ccohort%SumMortForHistory(per_year = .true.) * ccohort%n / m2_per_ha
+
+                           ! cohort-level mortality carbon flux [kgC/m2/s]; site-level terms added later
+                           this%hvars(ih_mortality_cflux_si_lusc)%r82d(io_si,lusc_index) = &
+                                this%hvars(ih_mortality_cflux_si_lusc)%r82d(io_si,lusc_index) + &
+                                ccohort%SumMortForHistory(per_year = .false.) * total_c * &
+                                ccohort%n * ha_per_m2
+                        end if
+
                         ! Woody State Variables (basal area growth increment)
                         if ( prt_params%woody(ft) == itrue) then
 
@@ -3818,7 +3915,7 @@ contains
 
                         hio_m7_si_scpf(io_si,scpf) = hio_m7_si_scpf(io_si,scpf) +       &
                              (ccohort%lmort_direct + ccohort%lmort_collateral +           &
-                             ccohort%lmort_infra) * ccohort%n / m2_per_ha
+                             ccohort%lmort_infra) * ccohort%n / m2_per_ha * days_per_year
 
                         hio_m8_si_scpf(io_si,scpf) = hio_m8_si_scpf(io_si,scpf) +       &
                              ccohort%frmort*ccohort%n / m2_per_ha
@@ -3843,7 +3940,8 @@ contains
                         hio_m2_si_scls(io_si,scls) = hio_m2_si_scls(io_si,scls) + ccohort%hmort*ccohort%n / m2_per_ha
                         hio_m3_si_scls(io_si,scls) = hio_m3_si_scls(io_si,scls) + ccohort%cmort*ccohort%n / m2_per_ha
                         hio_m7_si_scls(io_si,scls) = hio_m7_si_scls(io_si,scls) + &
-                             (ccohort%lmort_direct+ccohort%lmort_collateral+ccohort%lmort_infra) * ccohort%n / m2_per_ha
+                             (ccohort%lmort_direct+ccohort%lmort_collateral+ccohort%lmort_infra) * &
+                             ccohort%n / m2_per_ha * days_per_year
                         hio_m8_si_scls(io_si,scls) = hio_m8_si_scls(io_si,scls) + &
                              ccohort%frmort*ccohort%n / m2_per_ha
                         hio_m9_si_scls(io_si,scls) = hio_m9_si_scls(io_si,scls) + ccohort%smort*ccohort%n / m2_per_ha
@@ -3929,7 +4027,7 @@ contains
                              leaf_m ) * ccohort%n * days_per_sec * years_per_day * ha_per_m2 + &
                              (ccohort%lmort_direct + ccohort%lmort_collateral + ccohort%lmort_infra) * &
                              ( (sapw_m + struct_m + store_m ) * prt_params%allom_agb_frac(ccohort%pft) + &
-                             leaf_m ) * ccohort%n * ha_per_m2
+                             leaf_m ) * ccohort%n * ha_per_m2 / sec_per_day
 
                         ! Aboveground woody productivity
                         hio_abg_productivity_cflux_si_scpf(io_si,scpf) = hio_abg_productivity_cflux_si_scpf(io_si,scpf) + &
@@ -4073,7 +4171,14 @@ contains
                            hio_yesterdaycanopylevel_canopy_si_scls(io_si,scls) = &
                                 hio_yesterdaycanopylevel_canopy_si_scls(io_si,scls) + &
                                 ccohort%canopy_layer_yesterday * ccohort%n / m2_per_ha
-
+                           
+                           if(cpatch%land_use_label .eq. secondaryland) then
+                              hio_mortality_canopy_secondary_si_scls(io_si,scls) = hio_mortality_canopy_secondary_si_scls(io_si,scls) + &
+                                   (ccohort%bmort + ccohort%hmort + ccohort%cmort +   &
+                                   ccohort%frmort + ccohort%smort + ccohort%asmort) * ccohort%n / m2_per_ha + &
+                                   (ccohort%lmort_direct + ccohort%lmort_collateral + ccohort%lmort_infra) * &
+                                   ccohort%n * days_per_year / m2_per_ha
+                           end if
 
                         else canlayer
                            hio_bstor_understory_si_scpf(io_si,scpf) = hio_bstor_understory_si_scpf(io_si,scpf) + &
@@ -4094,15 +4199,7 @@ contains
                                 ccohort%SumMortForHistory(per_year = .true.) * ccohort%n / m2_per_ha
 
                            hio_m3_mortality_understory_si_scpf(io_si,scpf) = hio_m3_mortality_understory_si_scpf(io_si,scpf) + &
-                                ccohort%cmort * ccohort%n / m2_per_ha
-
-                           if(cpatch%land_use_label .eq. secondaryland) then
-                              hio_mortality_canopy_secondary_si_scls(io_si,scls) = hio_mortality_canopy_secondary_si_scls(io_si,scls) + &
-                                   (ccohort%bmort + ccohort%hmort + ccohort%cmort +   &
-                                   ccohort%frmort + ccohort%smort + ccohort%asmort) * ccohort%n / m2_per_ha + &
-                                   (ccohort%lmort_direct + ccohort%lmort_collateral + ccohort%lmort_infra) * &
-                                   ccohort%n * sec_per_day * days_per_year / m2_per_ha
-                           end if
+                                ccohort%cmort * ccohort%n / m2_per_ha                           
 
                            hio_nplant_understory_si_scpf(io_si,scpf) = hio_nplant_understory_si_scpf(io_si,scpf) + ccohort%n / m2_per_ha
                            hio_nplant_understory_si_scls(io_si,scls) = hio_nplant_understory_si_scls(io_si,scls) + ccohort%n / m2_per_ha
@@ -4463,7 +4560,21 @@ contains
                    hio_abg_mortality_cflux_si_scpf(io_si,i_scpf) = hio_abg_mortality_cflux_si_scpf(io_si,i_scpf) + &
                         (sites(s)%fmort_abg_flux(i_scls,ft) / g_per_kg ) + &
                         sites(s)%imort_abg_flux(i_scls,ft)  +  &
-                        (sites(s)%term_abg_flux(i_scls,ft)  * days_per_sec * ha_per_m2 ) 
+                        (sites(s)%term_abg_flux(i_scls,ft)  * days_per_sec * ha_per_m2 )
+                end do
+             end do
+
+             ! add site-level mortality (termination, impact and fire) to the
+             ! land use x size class mortality diagnostics
+             do i_dist = 1, n_landuse_cats
+                do i_scls = 1, nlevsclass
+                   lusc_index = i_scls + nlevsclass * (i_dist - 1)
+                   this%hvars(ih_mortality_si_lusc)%r82d(io_si,lusc_index) = &
+                        this%hvars(ih_mortality_si_lusc)%r82d(io_si,lusc_index) + &
+                        sites(s)%sitelvl_mort_rate_lusc(i_scls,i_dist) / m2_per_ha
+                   this%hvars(ih_mortality_cflux_si_lusc)%r82d(io_si,lusc_index) = &
+                        this%hvars(ih_mortality_cflux_si_lusc)%r82d(io_si,lusc_index) + &
+                        sites(s)%sitelvl_mort_cflux_lusc(i_scls,i_dist)
                 end do
              end do
 
@@ -7392,6 +7503,48 @@ contains
                long='Vegetation Carbon by land use type and PFT', use_default='active',  &
                avgflag='A', vtype=site_lupft_r8, hlms='CLM:ALM', upfreq=group_dyna_complx, &
                ivar=ivar, initialize=initialize_variables, index=ih_biomass_si_lupft)
+
+          call this%set_history_var(vname='FATES_STRUCT_ALLOC_LUSZ', units='kg m-2 s-1', &
+               long='allocation to structural C by land use type and size class in kg carbon per m2 per second', &
+               use_default='inactive', avgflag='A', vtype=site_lusc_r8, hlms='CLM:ALM', &
+               upfreq=group_dyna_complx, ivar=ivar, initialize=initialize_variables, &
+               index=ih_npp_dead_si_lusc)
+
+          call this%set_history_var(vname='FATES_SAPWOOD_ALLOC_LUSZ', units='kg m-2 s-1', &
+               long='allocation to sapwood C by land use type and size class in kg carbon per m2 per second', &
+               use_default='inactive', avgflag='A', vtype=site_lusc_r8, hlms='CLM:ALM', &
+               upfreq=group_dyna_complx, ivar=ivar, initialize=initialize_variables, &
+               index=ih_npp_sapw_si_lusc)
+
+          call this%set_history_var(vname='FATES_STRUCTC_LUSZ', units='kg m-2', &
+               long='structural biomass by land use type and size class in kg carbon per m2', &
+               use_default='inactive', avgflag='A', vtype=site_lusc_r8, hlms='CLM:ALM', &
+               upfreq=group_dyna_complx, ivar=ivar, initialize=initialize_variables, &
+               index=ih_structc_si_lusc)
+
+          call this%set_history_var(vname='FATES_SAPWOODC_LUSZ', units='kg m-2', &
+               long='sapwood biomass by land use type and size class in kg carbon per m2', &
+               use_default='inactive', avgflag='A', vtype=site_lusc_r8, hlms='CLM:ALM', &
+               upfreq=group_dyna_complx, ivar=ivar, initialize=initialize_variables, &
+               index=ih_sapwc_si_lusc)
+
+          call this%set_history_var(vname='FATES_NPLANT_LUSZ', units='m-2', &
+               long='number of plants per m2 by land use type and size class', &
+               use_default='inactive', avgflag='A', vtype=site_lusc_r8, hlms='CLM:ALM', &
+               upfreq=group_dyna_complx, ivar=ivar, initialize=initialize_variables, &
+               index=ih_nplant_si_lusc)
+
+          call this%set_history_var(vname='FATES_MORTALITY_LUSZ', units='m-2 yr-1', &
+               long='total mortality by land use type and size class in number of plants per m2 per year', &
+               use_default='inactive', avgflag='A', vtype=site_lusc_r8, hlms='CLM:ALM', &
+               upfreq=group_dyna_complx, ivar=ivar, initialize=initialize_variables, &
+               index=ih_mortality_si_lusc)
+
+          call this%set_history_var(vname='FATES_MORTALITY_CFLUX_LUSZ', units='kg m-2 s-1', &
+               long='flux of biomass carbon from live to dead pool from mortality by land use type and size class', &
+               use_default='inactive', avgflag='A', vtype=site_lusc_r8, hlms='CLM:ALM', &
+               upfreq=group_dyna_complx, ivar=ivar, initialize=initialize_variables, &
+               index=ih_mortality_cflux_si_lusc)
 
           call this%set_history_var(vname='FATES_BURNEDAREA_LU', units='s-1',      &
                long='burned area by land use type', use_default='active',  &

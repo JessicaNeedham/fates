@@ -38,7 +38,8 @@ module FatesIODimensionsMod
     character(*), parameter, public  :: levlanduse = 'fates_levlanduse'
     character(*), parameter, public  :: levlulu = 'fates_levlulu'
     character(*), parameter, public  :: levlupft = 'fates_levlupft'
-    
+    character(*), parameter, public  :: levlusc = 'fates_levlusc'
+
     ! column = This is a structure that records where FATES column boundaries
     ! on each thread point to in the host IO array, this structure
     ! is allocated by number of threads
@@ -128,6 +129,9 @@ module FatesIODimensionsMod
     ! levlupft = this is the structure that records the boundaries for the
     ! (land use class) x pft dimension
 
+    ! levlusc = this is the structure that records the boundaries for the
+    ! (land use class) x size class dimension (size class is the fastest-varying index)
+
     type, public :: fates_bounds_type
        integer :: cohort_begin
        integer :: cohort_end
@@ -189,6 +193,8 @@ module FatesIODimensionsMod
        integer :: lulu_end
        integer :: lupft_begin
        integer :: lupft_end
+       integer :: lusc_begin
+       integer :: lusc_end
     end type fates_bounds_type
     
 
